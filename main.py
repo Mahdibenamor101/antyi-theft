@@ -18,6 +18,8 @@ def main():
     ap.add_argument("--camera", help="run only this camera name")
     ap.add_argument("--source", help="override video source (file, webcam index, rtsp url)")
     ap.add_argument("--show", action="store_true", help="show live window")
+    ap.add_argument("--demo", action="store_true",
+                    help="test mode: whole image = shelf zone, live window, show what the rules see")
     args = ap.parse_args()
 
     with open(args.config) as f:
@@ -31,6 +33,9 @@ def main():
         cams = [dict(cams[0], source=args.source)]
     if args.show:
         cfg.setdefault("display", {})["show_window"] = True
+    if args.demo:
+        cams = [dict(cams[0], whole_frame=True)]
+        cfg.setdefault("display", {}).update(show_window=True, debug=True)
 
     if len(cams) == 1:
         try:

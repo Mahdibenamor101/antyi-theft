@@ -87,3 +87,13 @@ def test_head_scanning():
     seq = [det(150, nose_dx=(20 if i % 2 else -20)) for i in range(20)]
     _, rules = run(seq, fps=2)
     assert "scanning" in rules
+
+
+def test_debug_info_explains_missing_hips():
+    kp = pose(150, wrist="reach")
+    kp[11, 2] = kp[12, 2] = 0.0          # hips not visible (person too close to webcam)
+    eng = BehaviorEngine(CFG["rules"], ZONES)
+    for i in range(20):
+        eng.update(i / 10, [(1, (100, 100, 200, 380), kp)])
+    d = eng.people[1].debug
+    assert d["shelf"] and not d["hips"] and eng.people[1].score == 0

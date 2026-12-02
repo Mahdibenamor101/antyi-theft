@@ -51,6 +51,16 @@ python main.py --source test.mp4  # quick test on a recorded video
 python main.py --show             # live window (press q to quit)
 ```
 
+### Quick test with a webcam: `--demo`
+
+```bash
+python main.py --source 0 --demo
+```
+Demo mode makes the **whole image a shelf zone** (no zones to draw) and writes on each person what the rules see:
+`in shelf`, `hips visible`, `reached`, `hand on body n/6`. To trigger `concealment`:
+stand back so your **hips are visible**, stretch one arm far to the side (`reached: YES`),
+then hold that hand on your belly / pocket for about a second (`hand on body` reaches 6/6) → risk +40.
+
 Output (in `output/`):
 - `alerts.jsonl` — one JSON line per alert (camera, person ID, score, list of events)
 - `<camera>/<time>_id<N>.jpg` and `.mp4` — snapshot and the 8 seconds before the alert

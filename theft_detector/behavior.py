@@ -49,6 +49,7 @@ class PersonState:
     head_dirs: deque = field(default_factory=lambda: deque(maxlen=300))  # (time, -1|+1)
     scan_last_fired: float = -1e9
     alerted: bool = False
+    debug: dict = field(default_factory=dict)  # what the rules saw last frame (for --demo overlay)
 
 
 def _ok(kp: np.ndarray, *idx: int) -> bool:
@@ -87,6 +88,7 @@ class BehaviorEngine:
         here = self.zones.zones_at(feet)
         p.visited |= here
         in_shelf = "shelf" in here
+        p.debug["shelf"] = in_shelf
         body_h = max(y2 - y1, 1.0)
         out: list[Event] = []
 
@@ -122,7 +124,10 @@ class BehaviorEngine:
         return out
 
     def _concealment(self, p, t, kp, body_h, r, near_shelf) -> list[Event]:
-        if not near_shelf or not _ok(kp, L_SH, R_SH, L_HIP, R_HIP):
+        p.debug["hips"] = _ok(kp, L_SH, R_SH, L_HIP, R_HIP)
+        p.debug["reach"] = t - p.last_reach <= r["reach_window_seconds"]
+        p.debug["on_body"] = 0
+        if not near_shelf or not p.debug["hips"]:
             p.on_torso_frames = 0
             return []
         sh = [kp[L_SH, :2], kp[R_SH, :2]]
@@ -145,6 +150,8 @@ class BehaviorEngine:
             for wr in (L_WR, R_WR)
         )
         p.on_torso_frames = p.on_torso_frames + 1 if on_torso else 0
+        p.debug["reach"] = t - p.last_reach <= r["reach_window_seconds"]
+        p.debug["on_body"] = p.on_torso_frames
         if (p.on_torso_frames >= r["min_frames"]
                 and t - p.last_reach <= r["reach_window_seconds"]
                 and t - p.last_conceal >= r["cooldown_seconds"]):

@@ -39,7 +39,11 @@ def run_camera(cam: dict, cfg: dict, stop_event=None) -> None:
     mcfg = cfg["model"]
     cap = _open_source(cam["source"])  # fail fast before loading the model
     model = YOLO(mcfg["weights"])
-    zones = ZoneMap.from_config(cam.get("zones"))
+    if cam.get("whole_frame"):  # demo: whole image counts as a shelf zone
+        w, h = cap.get(cv2.CAP_PROP_FRAME_WIDTH), cap.get(cv2.CAP_PROP_FRAME_HEIGHT)
+        zones = ZoneMap.from_config({"shelf": [[[-10, -10], [w + 10, -10], [w + 10, h + 10], [-10, h + 10]]]})
+    else:
+        zones = ZoneMap.from_config(cam.get("zones"))
     engine = BehaviorEngine(cfg["rules"], zones)
     fps = cap.get(cv2.CAP_PROP_FPS) or 25.0
     alerts = AlertManager(cfg["alerts"], name, fps)
@@ -73,7 +77,7 @@ def run_camera(cam: dict, cfg: dict, stop_event=None) -> None:
             for e in engine.update(t, dets):
                 print(f"[{name}] t={t:6.1f}s id={e.track_id} {e.rule} (+{e.score}) {e.detail}")
 
-            annotated = draw(frame, zones, engine, dets, threshold)
+            annotated = draw(frame, zones, engine, dets, threshold, debug=disp.get("debug", False))
             alerts.push_frame(annotated)
             for p in engine.people.values():
                 if not p.alerted and p.score >= threshold:
@@ -102,7 +106,7 @@ def run_camera(cam: dict, cfg: dict, stop_event=None) -> None:
     print(f"[{name}] finished after {frame_idx} frames")
 
 
-def draw(frame, zones: ZoneMap, engine: BehaviorEngine, dets, threshold):
+def draw(frame, zones: ZoneMap, engine: BehaviorEngine, dets, threshold, debug=False):
     img = frame.copy()
     overlay = img.copy()
     for zname, polys in zones.zones.items():
@@ -123,6 +127,16 @@ def draw(frame, zones: ZoneMap, engine: BehaviorEngine, dets, threshold):
             label += f" | {p.events[-1].rule}"
         cv2.putText(img, label, (int(x1), max(int(y1) - 8, 15)),
                     cv2.FONT_HERSHEY_SIMPLEX, 0.55, color, 2)
+        if debug and p:
+            d = p.debug
+            need = engine.rules.get("concealment", {}).get("min_frames", 0)
+            yn = lambda k: "YES" if d.get(k) else "no"
+            lines = [f"in shelf: {yn('shelf')}", f"hips visible: {yn('hips')}",
+                     f"reached: {yn('reach')}", f"hand on body: {d.get('on_body', 0)}/{need}"]
+            for i, txt in enumerate(lines):
+                pos = (int(x1) + 5, int(y1) + 22 + 20 * i)
+                cv2.putText(img, txt, pos, cv2.FONT_HERSHEY_SIMPLEX, 0.5, (0, 0, 0), 4)
+                cv2.putText(img, txt, pos, cv2.FONT_HERSHEY_SIMPLEX, 0.5, (255, 255, 255), 1)
         for a, b in SKELETON:
             if kp[a, 2] > 0.3 and kp[b, 2] > 0.3:
                 cv2.line(img, tuple(map(int, kp[a, :2])), tuple(map(int, kp[b, :2])), color, 2)
