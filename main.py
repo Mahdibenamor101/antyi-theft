@@ -33,7 +33,10 @@ def main():
         cfg.setdefault("display", {})["show_window"] = True
 
     if len(cams) == 1:
-        run_camera(cams[0], cfg)
+        try:
+            run_camera(cams[0], cfg)
+        except KeyboardInterrupt:
+            print("Stopped.")
         return
     stop = threading.Event()
     threads = [threading.Thread(target=run_camera, args=(c, cfg, stop), daemon=True) for c in cams]

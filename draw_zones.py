@@ -15,10 +15,18 @@ ap.add_argument("--source", required=True)
 ap.add_argument("--zone", default="shelf", help="shelf | checkout | exit")
 args = ap.parse_args()
 
-src = int(args.source) if args.source.isdigit() else args.source
-ok, frame = cv2.VideoCapture(src).read()
+import os
+
+if args.source.isdigit():
+    cap = cv2.VideoCapture(int(args.source), cv2.CAP_DSHOW if os.name == "nt" else cv2.CAP_ANY)
+else:
+    if "://" not in args.source and not os.path.isfile(args.source):
+        raise SystemExit(f"Video file not found: {os.path.abspath(args.source)}")
+    cap = cv2.VideoCapture(args.source)
+ok, frame = cap.read()
+cap.release()
 if not ok:
-    raise SystemExit("cannot read frame from source")
+    raise SystemExit(f"Cannot read a frame from {args.source}")
 cv2.imwrite("zone_reference.jpg", frame)
 
 polys, cur = [], []

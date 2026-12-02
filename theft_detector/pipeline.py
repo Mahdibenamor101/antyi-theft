@@ -15,11 +15,20 @@ SKELETON = [(5, 7), (7, 9), (6, 8), (8, 10), (5, 6), (5, 11), (6, 12), (11, 12)]
 
 
 def _open_source(src):
-    if isinstance(src, str) and src.isdigit():
-        src = int(src)
+    src = str(src)
+    if src.isdigit():  # webcam index
+        backend = cv2.CAP_DSHOW if os.name == "nt" else cv2.CAP_ANY  # faster on Windows
+        cap = cv2.VideoCapture(int(src), backend)
+        if not cap.isOpened():
+            raise SystemExit(f"Cannot open webcam {src}. Is it used by another app? Try --source 1")
+        return cap
+    is_stream = "://" in src
+    if not is_stream and not os.path.isfile(src):
+        raise SystemExit(f"Video file not found: {os.path.abspath(src)}\n"
+                         "Put the video in this folder or give its full path.")
     cap = cv2.VideoCapture(src)
     if not cap.isOpened():
-        raise RuntimeError(f"Cannot open video source: {src}")
+        raise SystemExit(f"Cannot open video source: {src}")
     return cap
 
 
@@ -28,10 +37,10 @@ def run_camera(cam: dict, cfg: dict, stop_event=None) -> None:
 
     name = cam["name"]
     mcfg = cfg["model"]
+    cap = _open_source(cam["source"])  # fail fast before loading the model
     model = YOLO(mcfg["weights"])
     zones = ZoneMap.from_config(cam.get("zones"))
     engine = BehaviorEngine(cfg["rules"], zones)
-    cap = _open_source(cam["source"])
     fps = cap.get(cv2.CAP_PROP_FPS) or 25.0
     alerts = AlertManager(cfg["alerts"], name, fps)
     threshold = cfg["alerts"]["score_threshold"]
@@ -40,51 +49,56 @@ def run_camera(cam: dict, cfg: dict, stop_event=None) -> None:
     frame_idx = 0
     print(f"[{name}] started ({fps:.1f} fps)")
 
-    while stop_event is None or not stop_event.is_set():
-        ok, frame = cap.read()
-        if not ok:
-            break
-        t = frame_idx / fps
-        frame_idx += 1
-
-        res = model.track(frame, persist=True, classes=[0], conf=mcfg["confidence"],
-                          tracker=mcfg.get("tracker", "bytetrack.yaml"),
-                          device=mcfg.get("device", "cpu"), verbose=False)[0]
-        dets = []
-        if res.boxes is not None and res.boxes.id is not None and res.keypoints is not None:
-            boxes = res.boxes.xyxy.cpu().numpy()
-            ids = res.boxes.id.int().cpu().tolist()
-            kxy = res.keypoints.xy.cpu().numpy()
-            kconf = (res.keypoints.conf.cpu().numpy() if res.keypoints.conf is not None
-                     else np.ones(kxy.shape[:2]))
-            for b, tid, xy, c in zip(boxes, ids, kxy, kconf):
-                dets.append((tid, tuple(b), np.concatenate([xy, c[:, None]], axis=1)))
-
-        for e in engine.update(t, dets):
-            print(f"[{name}] t={t:6.1f}s id={e.track_id} {e.rule} (+{e.score}) {e.detail}")
-
-        annotated = draw(frame, zones, engine, dets, threshold)
-        alerts.push_frame(annotated)
-        for p in engine.people.values():
-            if not p.alerted and p.score >= threshold:
-                p.alerted = True
-                rec = alerts.raise_alert(p, annotated, t)
-                print(f"[{name}] *** ALERT *** person {p.track_id} score={p.score} -> {rec.get('snapshot')}")
-
-        if disp.get("save_annotated_video"):
-            if writer is None:
-                h, w = annotated.shape[:2]
-                path = os.path.join(cfg["alerts"]["output_dir"], f"{name}_annotated.mp4")
-                writer = cv2.VideoWriter(path, cv2.VideoWriter_fourcc(*"mp4v"), fps, (w, h))
-            writer.write(annotated)
-        if disp.get("show_window"):
-            cv2.imshow(name, annotated)
-            if cv2.waitKey(1) & 0xFF == ord("q"):
+    try:
+        while stop_event is None or not stop_event.is_set():
+            ok, frame = cap.read()
+            if not ok:
                 break
+            t = frame_idx / fps
+            frame_idx += 1
 
-    cap.release()
-    if writer:
-        writer.release()
+            res = model.track(frame, persist=True, classes=[0], conf=mcfg["confidence"],
+                              tracker=mcfg.get("tracker", "bytetrack.yaml"),
+                              device=mcfg.get("device", "cpu"), verbose=False)[0]
+            dets = []
+            if res.boxes is not None and res.boxes.id is not None and res.keypoints is not None:
+                boxes = res.boxes.xyxy.cpu().numpy()
+                ids = res.boxes.id.int().cpu().tolist()
+                kxy = res.keypoints.xy.cpu().numpy()
+                kconf = (res.keypoints.conf.cpu().numpy() if res.keypoints.conf is not None
+                         else np.ones(kxy.shape[:2]))
+                for b, tid, xy, c in zip(boxes, ids, kxy, kconf):
+                    dets.append((tid, tuple(b), np.concatenate([xy, c[:, None]], axis=1)))
+
+            for e in engine.update(t, dets):
+                print(f"[{name}] t={t:6.1f}s id={e.track_id} {e.rule} (+{e.score}) {e.detail}")
+
+            annotated = draw(frame, zones, engine, dets, threshold)
+            alerts.push_frame(annotated)
+            for p in engine.people.values():
+                if not p.alerted and p.score >= threshold:
+                    p.alerted = True
+                    rec = alerts.raise_alert(p, annotated, t)
+                    print(f"[{name}] *** ALERT *** person {p.track_id} score={p.score} -> {rec.get('snapshot')}")
+
+            if disp.get("save_annotated_video"):
+                if writer is None:
+                    h, w = annotated.shape[:2]
+                    path = os.path.join(cfg["alerts"]["output_dir"], f"{name}_annotated.mp4")
+                    writer = cv2.VideoWriter(path, cv2.VideoWriter_fourcc(*"mp4v"), fps, (w, h))
+                writer.write(annotated)
+            if disp.get("show_window"):
+                cv2.imshow(f"{name} - press q to quit", annotated)
+                if cv2.waitKey(1) & 0xFF == ord("q"):
+                    break
+
+    except KeyboardInterrupt:
+        print(f"[{name}] stopped by user")
+    finally:
+        cv2.destroyAllWindows() if disp.get("show_window") else None
+        cap.release()
+        if writer:
+            writer.release()
     print(f"[{name}] finished after {frame_idx} frames")
 
 
