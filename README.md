@@ -75,6 +75,32 @@ python -m pytest -q
 ```
 The rules are tested with synthetic poses (normal shopper, hanging arms, reach→pocket, leaving without paying, …).
 
+## Review alerts (staff)
+
+```bash
+python review_server.py
+```
+Opens a page in the browser (http://localhost:8000) listing every alert with its photo and video.
+Staff click **Vrai vol** (real theft) or **Fausse alerte** (false alarm). Labels are saved in `output/labels.json`
+and the page shows the current precision. Use `--host 0.0.0.0` to open it from other PCs on the store network.
+
+## Measure reliability
+
+1. Put videos in `dataset/normal/` (honest shoppers) and `dataset/theft/` (thefts, real or acted).
+   Reviewed alerts can be added automatically:
+   ```bash
+   python review_server.py --export dataset
+   ```
+2. Run the evaluation (with the zones of the camera that filmed the videos, or `--demo` for webcam tests):
+   ```bash
+   python evaluate.py --dataset dataset --camera aisle-1
+   ```
+3. Read the table: for each alert threshold you get **precision** (alerts that were real thefts),
+   **recall** (thefts that were detected), false alarms and missed thefts, plus which rules fire in normal videos.
+   Put the suggested `score_threshold` in `config.yaml`, tune the rules that cause false alarms, and run again.
+
+Results are saved in `eval_output/eval_results.csv` and `eval_report.json`.
+
 ## Important limitations — read before deploying
 
 - **This is a decision-support tool, not proof.** Rules are heuristics. Scratching your stomach after

@@ -29,6 +29,7 @@ class AlertManager:
         stamp = time.strftime("%Y%m%d-%H%M%S")
         base = os.path.join(self.dir, f"{stamp}_id{person.track_id}")
         record = {
+            "id": f"{self.camera}/{os.path.basename(base)}",
             "camera": self.camera,
             "track_id": person.track_id,
             "score": person.score,

@@ -32,7 +32,8 @@ def _open_source(src):
     return cap
 
 
-def run_camera(cam: dict, cfg: dict, stop_event=None) -> None:
+def run_camera(cam: dict, cfg: dict, stop_event=None, quiet: bool = False) -> dict:
+    """Process one camera/video until it ends. Returns a summary used by evaluate.py."""
     from ultralytics import YOLO  # imported here so rules/tests work without it
 
     name = cam["name"]
@@ -51,7 +52,9 @@ def run_camera(cam: dict, cfg: dict, stop_event=None) -> None:
     disp = cfg.get("display", {})
     writer = None
     frame_idx = 0
-    print(f"[{name}] started ({fps:.1f} fps)")
+    max_score, all_events, n_alerts = 0, [], 0
+    log = (lambda *a: None) if quiet else print
+    log(f"[{name}] started ({fps:.1f} fps)")
 
     try:
         while stop_event is None or not stop_event.is_set():
@@ -75,15 +78,18 @@ def run_camera(cam: dict, cfg: dict, stop_event=None) -> None:
                     dets.append((tid, tuple(b), np.concatenate([xy, c[:, None]], axis=1)))
 
             for e in engine.update(t, dets):
-                print(f"[{name}] t={t:6.1f}s id={e.track_id} {e.rule} (+{e.score}) {e.detail}")
+                all_events.append(e)
+                log(f"[{name}] t={t:6.1f}s id={e.track_id} {e.rule} (+{e.score}) {e.detail}")
 
             annotated = draw(frame, zones, engine, dets, threshold, debug=disp.get("debug", False))
             alerts.push_frame(annotated)
             for p in engine.people.values():
+                max_score = max(max_score, p.score)
                 if not p.alerted and p.score >= threshold:
                     p.alerted = True
                     rec = alerts.raise_alert(p, annotated, t)
-                    print(f"[{name}] *** ALERT *** person {p.track_id} score={p.score} -> {rec.get('snapshot')}")
+                    n_alerts += 1
+                    log(f"[{name}] *** ALERT *** person {p.track_id} score={p.score} -> {rec.get('snapshot')}")
 
             if disp.get("save_annotated_video"):
                 if writer is None:
@@ -97,13 +103,15 @@ def run_camera(cam: dict, cfg: dict, stop_event=None) -> None:
                     break
 
     except KeyboardInterrupt:
-        print(f"[{name}] stopped by user")
+        log(f"[{name}] stopped by user")
     finally:
         cv2.destroyAllWindows() if disp.get("show_window") else None
         cap.release()
         if writer:
             writer.release()
-    print(f"[{name}] finished after {frame_idx} frames")
+    log(f"[{name}] finished after {frame_idx} frames")
+    return {"frames": frame_idx, "seconds": frame_idx / fps, "max_score": max_score,
+            "alerts": n_alerts, "events": all_events}
 
 
 def draw(frame, zones: ZoneMap, engine: BehaviorEngine, dets, threshold, debug=False):

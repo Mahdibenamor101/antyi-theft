@@ -97,3 +97,18 @@ def test_debug_info_explains_missing_hips():
         eng.update(i / 10, [(1, (100, 100, 200, 380), kp)])
     d = eng.people[1].debug
     assert d["shelf"] and not d["hips"] and eng.people[1].score == 0
+
+
+def test_evaluation_metrics():
+    from theft_detector.evaluation import best, metrics_at, rule_counts, sweep
+    res = [{"label": "theft", "max_score": 90, "rules": ["concealment", "skip_checkout"]},
+           {"label": "theft", "max_score": 40, "rules": ["concealment"]},
+           {"label": "normal", "max_score": 0, "rules": []},
+           {"label": "normal", "max_score": 50, "rules": ["skip_checkout"]}]
+    m = metrics_at(res, 60)
+    assert (m["tp"], m["fp"], m["fn"], m["tn"]) == (1, 0, 1, 2)
+    assert m["precision"] == 1.0 and m["recall"] == 0.5
+    m = metrics_at(res, 40)
+    assert (m["tp"], m["fp"]) == (2, 1) and m["recall"] == 1.0
+    assert best(sweep(res, [40, 60, 100]))["threshold"] in (40, 60)
+    assert rule_counts(res)["normal"]["skip_checkout"] == 1
