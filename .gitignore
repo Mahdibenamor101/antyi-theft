@@ -1,0 +1,6 @@
+output/*
+!output/.gitkeep
+*.pt
+__pycache__/
+.pytest_cache/
+zone_reference.jpg
