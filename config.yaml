@@ -1,0 +1,59 @@
+# ------------------------------------------------------------------
+# Store Theft Detector - configuration
+# Zones are polygons in PIXEL coordinates of the camera frame.
+# Use `python draw_zones.py --source <video>` to draw them by clicking.
+# ------------------------------------------------------------------
+
+model:
+  weights: yolov8n-pose.pt      # auto-downloaded; use yolov8s-pose.pt for better accuracy
+  confidence: 0.4
+  device: cpu                   # "cpu", "0" for first GPU, "mps" for Apple
+  tracker: bytetrack.yaml
+
+cameras:
+  - name: aisle-1
+    source: sample.mp4          # file path, webcam index (0) or rtsp://user:pass@ip/stream
+    zones:
+      shelf:                    # product areas - picking items happens here
+        - [[50, 100], [400, 100], [400, 450], [50, 450]]
+      checkout:                 # cashier / self-checkout
+        - [[450, 300], [620, 300], [620, 470], [450, 470]]
+      exit:                     # store door
+        - [[560, 0], [640, 0], [640, 120], [560, 120]]
+
+rules:
+  # Hand goes from shelf to body (pocket / waistband / jacket / bag)
+  concealment:
+    enabled: true
+    reach_ratio: 0.22             # wrist this far sideways/up from shoulder (x body height) = "reaching"
+    reach_window_seconds: 5       # concealment must follow a reach within this time
+    torso_margin: 0.15            # torso box expansion (x torso width) for "hand on body"
+    min_frames: 6                 # hand must stay on torso this many consecutive frames
+    cooldown_seconds: 4           # don't count the same gesture twice
+    score: 40
+  # Visited shelves, then reached exit without passing checkout
+  skip_checkout:
+    enabled: true
+    score: 50
+  # Lingering in a shelf zone for a long time
+  loitering:
+    enabled: true
+    seconds: 90
+    score: 15
+  # Looking around repeatedly (head turns) while in shelf zone
+  scanning:
+    enabled: true
+    head_turns: 6                 # left/right flips within the window
+    window_seconds: 10
+    score: 15
+
+alerts:
+  score_threshold: 60             # raise alert when a person's score reaches this
+  output_dir: output
+  save_snapshot: true
+  save_clip_seconds: 8            # pre-event video kept in a ring buffer
+  webhook_url: ""                 # optional: POST JSON here (Slack/Telegram bridge, your backend...)
+
+display:
+  show_window: false              # true to watch live (needs a desktop)
+  save_annotated_video: true
